@@ -25,7 +25,7 @@ import tempfile
 import unicodedata
 from typing import List, Tuple
 from pypdf import PdfReader, PdfWriter
-from pypdf._cmap import build_char_map_from_dict
+from pypdf._cmap import get_encoding
 from pypdf.errors import PdfReadError
 from pypdf.generic import (
     ContentStream,
@@ -337,7 +337,7 @@ def _text_string_original_bytes(item: TextStringObject) -> bytes:
 
 def _build_font_maps(font_resource) -> tuple[object, dict, dict[str, bytes]]:
     font_resource = font_resource.get_object() if isinstance(font_resource, IndirectObject) else font_resource
-    _, _, font_encoding, font_map = build_char_map_from_dict(200, font_resource)
+    font_encoding, font_map = get_encoding(font_resource)
     # Remove sentinel if present
     font_map = {k: v for k, v in font_map.items() if k != -1}
     font_glyph_byte_map: dict[str, bytes] = {}

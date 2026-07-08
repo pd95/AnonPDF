@@ -30,7 +30,7 @@ python anon_pdf.py fixtures/sample.pdf "Zürich" --regex "\+41 \d{2} \d{3} \d{2}
 ## How replacements work
 - Parse page content streams.
 - Track current font via `Tf` operator.
-- Decode glyph bytes using `/ToUnicode` or encoding map (via `pypdf._cmap.build_char_map_from_dict`).
+- Decode glyph bytes using `/ToUnicode` or encoding map (via `pypdf._cmap.get_encoding`).
 - Apply verbatim replacements, then regex replacements.
 - Re-encode to original font encoding and write back.
 - Also processes Form XObjects.
@@ -66,7 +66,7 @@ Expected: `Zürich` should appear as `xxxxxx` in the extracted text on both page
 - Use the body to explain the problem and why the fix works, especially for PDF encoding, matching, or redaction behavior changes.
 
 ## Environment notes
-- Requires `pypdf<6`; `pypdf` 6.x removed the internal `pypdf._cmap.build_char_map_from_dict` API used by this project.
+- Requires `pypdf>=5,<7`; the code uses `pypdf._cmap.get_encoding`, which is available in pypdf 5.x and 6.x.
 - Fixture generation requires `reportlab` and `/usr/share/fonts/dejavu/DejaVuSans.ttf`.
 - End-to-end verification uses `pdftotext` from Poppler.
 - Repair/linearization guidance uses `qpdf`.

@@ -1,1 +1,1 @@
-pypdf<6
+pypdf>=5,<7
