@@ -5,7 +5,7 @@ AnonPDF rewrites PDF content streams to replace sensitive text with same-length 
 
 ## Files
 - `anon_pdf.py`: main CLI and logic.
-- `gen_fixtures.py`: generates sample PDF fixtures in `AnonPDF/fixtures/`.
+- `gen_fixtures.py`: generates sample PDF fixtures in `/workdir/fixtures/`.
 - `README.md`: usage and limitations.
 
 ## Current CLI
@@ -15,11 +15,12 @@ python anon_pdf.py <INPUT> [--output <FILE>] [<verbatim words...>] [--regex <reg
 Key flags:
 - `--regex-flags` (default `iu`)
 - `--dry-run` (prints total and per-pattern counts)
-- `--replacement-char` (default `x`)
-- `--replacement-mode fixed|first-letter`
-- `--match-across-operators` (default on) / `--no-match-across-operators`
-- `--match-joiner space|none`
 Note: `--regex` accepts one or more patterns after a single flag (e.g., `--regex "pat1" "pat2"`). Repeating `--regex` is not supported and only the last occurrence is used.
+
+Hardcoded defaults:
+- replacement mode: `fixed`; replacement character: `x`
+- match across adjacent text operands: enabled; joiner: `space`
+- Unicode normalization: `NFD`; whitespace normalization: enabled
 
 Example:
 ```
@@ -65,5 +66,8 @@ Expected: `Zürich` should appear as `xxxxxx` in the extracted text on both page
 - Use the body to explain the problem and why the fix works, especially for PDF encoding, matching, or redaction behavior changes.
 
 ## Environment notes
-- Requires `pypdf`. This is already installed in this environment.
-- Generated fixtures are in `AnonPDF/fixtures/`.
+- Requires `pypdf<6`; `pypdf` 6.x removed the internal `pypdf._cmap.build_char_map_from_dict` API used by this project.
+- Fixture generation requires `reportlab` and `/usr/share/fonts/dejavu/DejaVuSans.ttf`.
+- End-to-end verification uses `pdftotext` from Poppler.
+- Repair/linearization guidance uses `qpdf`.
+- Generated fixtures are in `/workdir/fixtures/`.
