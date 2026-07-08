@@ -86,6 +86,39 @@ python gen_fixtures.py
 
 This writes PDFs into `fixtures/`.
 
+Generated fixture files include:
+
+- `sample.pdf`: General Unicode and table fixture.
+- `address_split.pdf`: Address text split across adjacent PDF text operations.
+- `job_contract.pdf`: Fake European employment contract with names, address, contact details, ID numbers, tax data, payroll data, and employer details.
+- `invoice.pdf`: Fake invoice with customer details, VAT numbers, bank/payment details, and payment reference.
+- `medical_referral.pdf`: Fake medical referral with patient, insurance, appointment, and clinic details.
+
+Practical contract redaction dry-run:
+
+```bash
+python anon_pdf.py fixtures/job_contract.pdf --dry-run \
+  "Elena" "Müller" "Rosenweg" \
+  --regex "\+41\s+\d{2}\s+\d{3}\s+\d{2}\s+\d{2}" \
+          "CH\d{2}\s+\d{4}\s+\d{4}\s+\d{4}\s+\d{4}\s+\d" \
+          "\d{2}\.\d{2}\.\d{4}" \
+          "CHE-\d{3}\.\d{3}\.\d{3}" \
+          "P\d{7}"
+```
+
+Write a redacted copy:
+
+```bash
+python anon_pdf.py fixtures/job_contract.pdf \
+  --output fixtures/job_contract_redacted.pdf \
+  "Elena" "Müller" "Rosenweg" \
+  --regex "\+41\s+\d{2}\s+\d{3}\s+\d{2}\s+\d{2}" \
+          "CH\d{2}\s+\d{4}\s+\d{4}\s+\d{4}\s+\d{4}\s+\d" \
+          "\d{2}\.\d{2}\.\d{4}" \
+          "CHE-\d{3}\.\d{3}\.\d{3}" \
+          "P\d{7}"
+```
+
 ## How to redact PDFs
 
 These lessons are meant to reduce surprises when working with PDF text streams.
