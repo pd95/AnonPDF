@@ -23,17 +23,37 @@ import re
 import sys
 import tempfile
 import unicodedata
+from pathlib import Path
 from typing import List, Tuple
-from pypdf import PdfReader, PdfWriter
-from pypdf._cmap import get_encoding
-from pypdf.errors import PdfReadError
-from pypdf.generic import (
-    ContentStream,
-    NameObject,
-    TextStringObject,
-    ByteStringObject,
-    IndirectObject,
-)
+try:
+    from pypdf import PdfReader, PdfWriter
+    from pypdf._cmap import get_encoding
+    from pypdf.errors import PdfReadError
+    from pypdf.generic import (
+        ContentStream,
+        NameObject,
+        TextStringObject,
+        ByteStringObject,
+        IndirectObject,
+    )
+except ModuleNotFoundError as exc:
+    if exc.name != "pypdf":
+        raise
+    requirements_path = Path(__file__).resolve().with_name("requirements.txt")
+    requirements_hint = (
+        f"  python -m pip install -r {requirements_path}"
+        if requirements_path.exists()
+        else "  python -m pip install -r /path/to/requirements.txt"
+    )
+    print(
+        "Missing Python dependency: pypdf\n"
+        "Install it with:\n"
+        f"{requirements_hint}\n"
+        "or:\n"
+        "  python -m pip install 'pypdf>=5,<7'",
+        file=sys.stderr,
+    )
+    sys.exit(2)
 
 DEFAULT_REGEX_FLAGS = "iu"
 DEFAULT_UNICODE_NORMALIZE = "NFD"
