@@ -11,6 +11,38 @@ python -m pip install -r requirements.txt
 Minimal runtime dependency is `pypdf>=5,<7`.
 For the redaction workflow described below, you also need `pdftotext` (Poppler utilities) and `qpdf` available on your PATH.
 
+## Codex Skill
+
+This repository includes a portable Codex skill in `pdf-pii-redactor/`.
+The skill contains the workflow instructions for extracting PDF text, identifying PII, running `anon_pdf.py`, verifying the anonymized output, and writing Markdown/JSON reports.
+
+Install it into Codex's skill directory and package the current redaction script with:
+
+```bash
+skill_dir="${CODEX_HOME:-$HOME/.codex}/skills/pdf-pii-redactor"
+rm -rf "$skill_dir"
+mkdir -p "$skill_dir/scripts"
+cp -R pdf-pii-redactor/SKILL.md pdf-pii-redactor/agents "$skill_dir/"
+cp anon_pdf.py "$skill_dir/scripts/anon_pdf.py"
+cp requirements.txt "$skill_dir/scripts/requirements.txt"
+```
+
+Install the packaged Python dependency if the target environment does not already have it:
+
+```bash
+python -m pip install -r "$skill_dir/scripts/requirements.txt"
+```
+
+The skill still depends on external PDF text extraction tools. Ensure `pdftotext` from Poppler is available on `PATH`; `qpdf` is useful for PDF repair/linearization workflows.
+
+Common Poppler install commands:
+
+```bash
+apk add poppler-utils
+apt-get install poppler-utils
+brew install poppler
+```
+
 ## Usage
 
 ```bash

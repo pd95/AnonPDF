@@ -1,0 +1,4 @@
+interface:
+  display_name: "PDF PII Redactor"
+  short_description: "Redact and verify PDF text-layer PII."
+  default_prompt: "Redact PII from PDFs in a private folder using text extraction, anon_pdf.py, and verification."
