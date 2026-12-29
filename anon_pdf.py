@@ -879,14 +879,39 @@ def _indirect_key(obj) -> Tuple[int, int] | None:
     return None
 
 
+class ConflictingFormResourcesError(ValueError):
+    """One shared stream cannot safely represent both inherited contexts."""
+
+
+def _check_inherited_resources(form, reader, first, current) -> None:
+    if first is current:
+        return
+    # Ignore unrelated page resources. Compare the font definitions selected
+    # by Tf and the identities of nested streams invoked with Do.
+    for operands, operator in ContentStream(form, reader).operations:
+        if operator not in (b"Tf", b"Do") or not operands:
+            continue
+        group = "/Font" if operator == b"Tf" else "/XObject"
+        name = operands[0]
+        old = first[group].get(name) if group in first else None
+        new = current[group].get(name) if group in current else None
+        if operator == b"Tf":
+            old = _resolve_pdf_object(old)
+            new = _resolve_pdf_object(new)
+        if old != new:
+            raise ConflictingFormResourcesError(
+                "Shared Form XObject has conflicting inherited resources. "
+                "Cannot safely redact this PDF."
+            )
+
+
 def _process_xobjects(
     resources,
     reader,
     words: List[str],
     regexes: List[str],
-    visited: set,
+    visited: dict,
     dry_run: bool,
-    parent_resources=None,
     regex_flags: int = 0,
     replace_mode: str = "fixed",
     replace_char: str = "x",
@@ -896,8 +921,6 @@ def _process_xobjects(
     normalize_whitespace: bool = True,
     replacement_fallbacks: List[str] | None = None,
 ) -> tuple[List[int], List[int]]:
-    if resources is None:
-        resources = parent_resources
     if resources is None:
         return [0] * len(words), [0] * len(regexes)
     if isinstance(resources, IndirectObject):
@@ -909,24 +932,24 @@ def _process_xobjects(
         xobjs = xobjs.get_object()
     word_counts = [0] * len(words)
     regex_counts = [0] * len(regexes)
-    for _, xobj_ref in xobjs.items():
-        xobj = xobj_ref
-        if isinstance(xobj_ref, IndirectObject):
+    for xobj_ref in xobjs.values():
+        xobj = xobj_ref.get_object()
+        if xobj.get("/Subtype") == "/Form":
+            local = xobj.get("/Resources")
             key = _indirect_key(xobj_ref)
-            if key and key in visited:
+            if key in visited:
+                if local is None:
+                    _check_inherited_resources(xobj, reader, visited[key], resources)
                 continue
-            if key:
-                visited.add(key)
-            xobj = xobj_ref.get_object()
-        subtype = xobj.get("/Subtype")
-        if subtype == "/Form":
+            if key is not None:
+                visited[key] = resources
             # Process the form XObject's content stream (the XObject itself is a stream).
             content, w_counts, r_counts = _process_content_stream(
                 xobj,
                 reader,
                 words,
                 regexes,
-                xobj.get("/Resources") or resources,
+                local if local is not None else resources,
                 regex_flags,
                 replace_mode,
                 replace_char,
@@ -946,15 +969,15 @@ def _process_xobjects(
                 xobj.set_data(content.get_data())
             word_counts = [a + b for a, b in zip(word_counts, w_counts)]
             regex_counts = [a + b for a, b in zip(regex_counts, r_counts)]
-            # Recurse into nested resources.
+            # Without local resources, nested forms are already siblings in
+            # the caller's XObject dictionary and will be visited there.
             w_counts, r_counts = _process_xobjects(
-                xobj.get("/Resources"),
+                local,
                 reader,
                 words,
                 regexes,
                 visited,
                 dry_run,
-                parent_resources=resources,
                 regex_flags=regex_flags,
                 replace_mode=replace_mode,
                 replace_char=replace_char,
@@ -987,7 +1010,7 @@ def anonymize_pdf(
     reader = PdfReader(input_path)
     if not dry_run:
         _warn_hidden_content(reader)
-    visited = set()
+    visited = {}
     word_counts = [0] * len(words)
     regex_counts = [0] * len(regexes)
 
@@ -1187,6 +1210,9 @@ def main() -> int:
             normalize_whitespace=DEFAULT_NORMALIZE_WHITESPACE,
             replacement_fallbacks=DEFAULT_REPLACEMENT_FALLBACKS,
         )
+    except ConflictingFormResourcesError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 3
     except PdfReadError as exc:
         print(f"Error: failed to read PDF ({exc}).", file=sys.stderr)
         print("Hint: repair the PDF with qpdf, then rerun using the repaired file.", file=sys.stderr)

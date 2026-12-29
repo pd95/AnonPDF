@@ -7,7 +7,9 @@ from unittest.mock import patch
 
 from pypdf import PdfReader, PdfWriter
 from pypdf.annotations import Text
-from pypdf.generic import DecodedStreamObject, NameObject
+from pypdf.generic import (
+    ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject, RectangleObject,
+)
 from reportlab.pdfgen.canvas import Canvas
 
 import anon_pdf
@@ -170,6 +172,67 @@ class PdfCliTests(unittest.TestCase):
     def header(reader):
         outer = reader.pages[0]["/Resources"]["/XObject"]["/FormXob.Container"]
         return outer["/Resources"]["/XObject"]["/FormXob.Header"]
+
+    @staticmethod
+    def shared_inherited_form(path, nested=False, second="XYZ"):
+        writer = PdfWriter()
+
+        def stream(data, form=False):
+            obj = DecodedStreamObject()
+            obj.set_data(data)
+            if form:
+                obj[NameObject("/Type")] = NameObject("/XObject")
+                obj[NameObject("/Subtype")] = NameObject("/Form")
+                obj[NameObject("/BBox")] = RectangleObject((0, 0, 200, 100))
+            return writer._add_object(obj)
+
+        shared = stream(b"BT /F1 14 Tf 10 50 Td (ABC) Tj ET", form=True)
+        for glyphs in ("ABC", second):
+            page = writer.add_blank_page(width=200, height=100)
+            font = DictionaryObject({
+                NameObject("/Type"): NameObject("/Font"),
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject("/Helvetica"),
+                NameObject("/Encoding"): DictionaryObject({
+                    NameObject("/BaseEncoding"): NameObject("/WinAnsiEncoding"),
+                    NameObject("/Differences"): ArrayObject(
+                        [NumberObject(65)] + [NameObject("/" + c) for c in glyphs]
+                    ),
+                }),
+            })
+            resources = DictionaryObject({
+                NameObject("/Font"): DictionaryObject({NameObject("/F1"): writer._add_object(font)}),
+                NameObject("/XObject"): DictionaryObject({NameObject("/Shared"): shared}),
+            })
+            if nested:
+                wrapper = stream(b"/Shared Do", form=True)
+                wrapper.get_object()[NameObject("/Resources")] = resources
+                resources = DictionaryObject({
+                    NameObject("/XObject"): DictionaryObject({NameObject("/Shared"): wrapper})
+                })
+            page[NameObject("/Resources")] = resources
+            page[NameObject("/Contents")] = stream(b"/Shared Do")
+        writer.write(str(path))
+
+    def test_shared_form_conflicting_inherited_fonts(self):
+        for nested in (False, True):
+            self.shared_inherited_form(self.source, nested=nested)
+            original = self.source.read_bytes()
+            self.assertEqual(self.extract(self.source).split(), ["ABC", "XYZ"])
+            for target, options in [("XYZ", ["--dry-run"]), ("ABC", ["--output", self.output]),
+                                    ("XYZ", [])]:
+                with self.subTest(nested=nested, target=target, options=options):
+                    result = subprocess.run([*self.cli, target, *options], capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("conflicting inherited resources", result.stderr)
+                    self.assertFalse(self.output.exists())
+                    self.assertEqual(self.source.read_bytes(), original)
+
+    def test_shared_form_equivalent_inherited_fonts(self):
+        self.check_redaction(
+            lambda path: self.shared_inherited_form(path, second="ABC"),
+            {"ABC": "xxx"}, words={"ABC": 1},
+        )
 
     def test_shared_compressed_form(self):
         self.check_redaction(self.compressed_forms, {"12345": "xxxxx"}, words={"12345": 1})
