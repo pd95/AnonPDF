@@ -74,7 +74,7 @@ Expected: `Zürich` should appear as `xxxxxx` in the extracted text on both page
 - Use the body to explain the problem and why the fix works, especially for PDF encoding, matching, or redaction behavior changes.
 
 ## Environment notes
-- Requires `pypdf>=5,<7`; the code uses `pypdf._cmap.get_encoding`, which is available in pypdf 5.x and 6.x.
+- Requires `pypdf>=5.1,<7`; the code uses `pypdf._cmap.get_encoding`, which is available starting with pypdf 5.1.
 - Fixture generation requires `reportlab` and `/usr/share/fonts/dejavu/DejaVuSans.ttf`.
 - End-to-end verification uses `pdftotext` from Poppler.
 - Repair/linearization guidance uses `qpdf`.

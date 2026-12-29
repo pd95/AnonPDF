@@ -52,7 +52,7 @@ except ModuleNotFoundError as exc:
         "Install it with:\n"
         f"{requirements_hint}\n"
         "or:\n"
-        "  python -m pip install 'pypdf>=5,<7'",
+        "  python -m pip install 'pypdf>=5.1,<7'",
         file=sys.stderr,
     )
     sys.exit(2)

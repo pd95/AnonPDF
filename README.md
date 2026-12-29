@@ -8,7 +8,7 @@ AnonPDF is a small CLI utility that replaces sensitive text inside PDF content s
 python -m pip install -r requirements.txt
 ```
 
-Minimal runtime dependency is `pypdf>=5,<7`.
+Minimal runtime dependency is `pypdf>=5.1,<7`.
 For the redaction workflow described below, you also need `pdftotext` (Poppler utilities) and `qpdf` available on your PATH.
 
 ## Codex Skill
