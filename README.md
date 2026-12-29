@@ -22,7 +22,7 @@ Install it into Codex's skill directory and package the current redaction script
 skill_dir="${CODEX_HOME:-$HOME/.codex}/skills/pdf-pii-redactor"
 rm -rf "$skill_dir"
 mkdir -p "$skill_dir/scripts"
-cp -R pdf-pii-redactor/SKILL.md pdf-pii-redactor/agents "$skill_dir/"
+cp -R pdf-pii-redactor/SKILL.md pdf-pii-redactor/agents pdf-pii-redactor/references "$skill_dir/"
 cp anon_pdf.py "$skill_dir/scripts/anon_pdf.py"
 cp requirements.txt "$skill_dir/scripts/requirements.txt"
 ```
