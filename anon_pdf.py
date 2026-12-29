@@ -31,6 +31,7 @@ try:
     from pypdf.errors import PdfReadError
     from pypdf.generic import (
         ContentStream,
+        EncodedStreamObject,
         NameObject,
         TextStringObject,
         ByteStringObject,
@@ -455,6 +456,7 @@ def _process_content_stream(
     unicode_normalize: str = "none",
     normalize_whitespace: bool = True,
     replacement_fallbacks: List[str] | None = None,
+    dry_run: bool = False,
 ) -> tuple[ContentStream, List[int], List[int]]:
     content = ContentStream(stream_obj, reader)
     new_ops = []
@@ -628,7 +630,11 @@ def _process_content_stream(
                 unicode_normalize,
                 normalize_whitespace,
             )
-            if replaced != virtual_text:
+            if replaced == virtual_text:
+                continue
+            word_counts = [a + b for a, b in zip(word_counts, w_counts)]
+            regex_counts = [a + b for a, b in zip(regex_counts, r_counts)]
+            if not dry_run:
                 seg_chars = [list(seg["text"]) for seg in run_segments]
                 changed = set()
                 for idx, map_entry in enumerate(mapping):
@@ -642,8 +648,6 @@ def _process_content_stream(
                 for si in changed:
                     run_segments[si]["set"]("".join(seg_chars[si]))
                     run_segments[si]["text"] = "".join(seg_chars[si])
-                word_counts = [a + b for a, b in zip(word_counts, w_counts)]
-                regex_counts = [a + b for a, b in zip(regex_counts, r_counts)]
         content.operations = new_ops
         # Force serialization from operations.
         content._data = b""
@@ -880,6 +884,7 @@ def _process_xobjects(
     words: List[str],
     regexes: List[str],
     visited: set,
+    dry_run: bool,
     parent_resources=None,
     regex_flags: int = 0,
     replace_mode: str = "fixed",
@@ -929,8 +934,15 @@ def _process_xobjects(
                 unicode_normalize,
                 normalize_whitespace,
                 replacement_fallbacks,
+                dry_run=dry_run,
             )
-            xobj.set_data(content.get_data())
+            if not dry_run and (any(w_counts) or any(r_counts)):
+                # ContentStream has decoded the original filter chain. pypdf can
+                # re-encode via Flate while preserving the shared Form object.
+                if isinstance(xobj, EncodedStreamObject):
+                    xobj[NameObject("/Filter")] = NameObject("/FlateDecode")
+                    xobj.pop("/DecodeParms", None)
+                xobj.set_data(content.get_data())
             word_counts = [a + b for a, b in zip(word_counts, w_counts)]
             regex_counts = [a + b for a, b in zip(regex_counts, r_counts)]
             # Recurse into nested resources.
@@ -940,6 +952,7 @@ def _process_xobjects(
                 words,
                 regexes,
                 visited,
+                dry_run,
                 parent_resources=resources,
                 regex_flags=regex_flags,
                 replace_mode=replace_mode,
@@ -973,11 +986,11 @@ def anonymize_pdf(
     reader = PdfReader(input_path)
     if not dry_run:
         _warn_hidden_content(reader)
-    writer = PdfWriter()
+    visited = set()
     word_counts = [0] * len(words)
     regex_counts = [0] * len(regexes)
 
-    for i, base_page in enumerate(reader.pages):
+    for base_page in reader.pages:
         # Page content stream
         content, w_counts, r_counts = _process_content_stream(
             base_page.get("/Contents"),
@@ -993,8 +1006,10 @@ def anonymize_pdf(
             unicode_normalize,
             normalize_whitespace,
             replacement_fallbacks,
+            dry_run=dry_run,
         )
-        base_page[NameObject("/Contents")] = content
+        if not dry_run and (any(w_counts) or any(r_counts)):
+            base_page[NameObject("/Contents")] = content
         word_counts = [a + b for a, b in zip(word_counts, w_counts)]
         regex_counts = [a + b for a, b in zip(regex_counts, r_counts)]
         # XObject form streams (common for text)
@@ -1003,7 +1018,8 @@ def anonymize_pdf(
             reader,
             words,
             regexes,
-            visited=set(),
+            visited=visited,
+            dry_run=dry_run,
             regex_flags=regex_flags,
             replace_mode=replace_mode,
             replace_char=replace_char,
@@ -1015,9 +1031,11 @@ def anonymize_pdf(
         )
         word_counts = [a + b for a, b in zip(word_counts, w_counts)]
         regex_counts = [a + b for a, b in zip(regex_counts, r_counts)]
-        writer.add_page(base_page)
 
     if not dry_run:
+        writer = PdfWriter()
+        for page in reader.pages:
+            writer.add_page(page)
         if os.path.abspath(output_path) == os.path.abspath(input_path):
             out_dir = os.path.dirname(os.path.abspath(output_path))
             with tempfile.NamedTemporaryFile(delete=False, dir=out_dir, suffix=".pdf") as tmp:

@@ -3,7 +3,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from pypdf import PdfReader
 from reportlab.pdfgen.canvas import Canvas
 
 import anon_pdf
@@ -147,6 +149,54 @@ class PdfCliTests(unittest.TestCase):
             {"Amélie Dubois": "x" * 13, "8075601234567890": "x" * 16},
             words={"Amélie Dubois": 1}, regexes={r"\d{16}": 1},
         )
+
+    @staticmethod
+    def compressed_forms(path):
+        canvas = Canvas(str(path), pageCompression=1)
+        canvas.beginForm("Header")
+        canvas.drawString(72, 720, "Member 12345")
+        canvas.endForm()
+        canvas.beginForm("Container")
+        canvas.doForm("Header")
+        canvas.endForm()
+        for _ in range(2):
+            canvas.doForm("Container")
+            canvas.showPage()
+        canvas.save()
+
+    @staticmethod
+    def header(reader):
+        outer = reader.pages[0]["/Resources"]["/XObject"]["/FormXob.Container"]
+        return outer["/Resources"]["/XObject"]["/FormXob.Header"]
+
+    def test_shared_compressed_form(self):
+        self.check_redaction(self.compressed_forms, {"12345": "xxxxx"}, words={"12345": 1})
+        self.assertEqual(self.extract(self.output).count("xxxxx"), 2)
+
+    def test_dry_run_preserves_reader_objects(self):
+        self.compressed_forms(self.source)
+        reader = PdfReader(self.source)
+        header = self.header(reader)
+        filters = header["/Filter"]
+        self.assertGreater(len(filters), 1)
+        contents = reader.pages[0]["/Contents"]
+        with patch.object(anon_pdf, "PdfReader", return_value=reader):
+            counts = anon_pdf.anonymize_pdf(
+                str(self.source), str(self.output), ["12345"], [], 0, True, "fixed", "x",
+                match_across_operators=True,
+            )
+        self.assertEqual(counts, ([1], []))
+        self.assertIs(contents, reader.pages[0]["/Contents"])
+        self.assertEqual(header["/Filter"], filters)
+        self.assertIn(b"12345", header.get_data())
+        self.assertFalse(self.output.exists())
+
+    def test_unchanged_compressed_form_keeps_filters(self):
+        self.check_redaction(self.compressed_forms, {}, words={"missing": 0})
+        before = self.header(PdfReader(self.source))
+        after = self.header(PdfReader(self.output))
+        self.assertEqual(before["/Filter"], after["/Filter"])
+        self.assertEqual(before.get_data(), after.get_data())
 
     def test_form_header_literal(self):
         self.check_redaction(
