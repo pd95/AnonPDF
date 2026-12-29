@@ -4,6 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from reportlab.pdfgen.canvas import Canvas
+
 import anon_pdf
 import gen_fixtures
 
@@ -110,6 +112,27 @@ class PdfCliTests(unittest.TestCase):
             {"Elena Müller": "x" * 12, "Zürich": "xxxxxx", "EMP-2026-0042": "x" * 13},
             words={"Elena Müller": 1, "Zürich": 4}, regexes={r"EMP-\d{4}-\d{4}": 1},
         )
+
+    def check_swiss_iban(self, generate):
+        reference = Path(__file__).parent / "pdf-pii-redactor" / "references" / "patterns.md"
+        pattern = next(
+            line.removeprefix("Swiss IBAN: ")
+            for line in reference.read_text(encoding="utf-8").splitlines()
+            if line.startswith("Swiss IBAN: ")
+        )
+        iban = "CH93 0076 2011 6238 5295 7"
+        self.check_redaction(generate, {iban: "x" * len(iban)}, regexes={pattern: 1})
+
+    def test_skill_iban_preserves_following_bank_label(self):
+        self.check_swiss_iban(gen_fixtures.generate_job_contract_pdf)
+
+    def test_skill_iban_includes_last_digit_at_end_of_page(self):
+        def generate(path):
+            canvas = Canvas(str(path))
+            canvas.drawString(50, 500, "IBAN: CH93 0076 2011 6238 5295 7")
+            canvas.save()
+
+        self.check_swiss_iban(generate)
 
     def test_invoice_multiple_patterns(self):
         self.check_redaction(
