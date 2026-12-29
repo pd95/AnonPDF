@@ -20,14 +20,38 @@ The skill contains the workflow instructions for extracting PDF text, identifyin
 
 Copy the following instructions into the agent workspace that uses the skill.
 
-> Update the existing `pdf-pii-redactor` skill from [pd95/AnonPDF](https://github.com/pd95/AnonPDF).
->
-> 1. Look for existing installations in the workspace’s `.agents/skills/` and in `${CODEX_HOME:-$HOME/.codex}/skills/`. If none exists, report that and stop without installing anything.
-> 2. Fetch the latest `main` into a clean checkout and record its commit ID. Compare each installed copy with upstream before changing files. Preserve local customizations and report any conflicts you cannot resolve safely.
-> 3. Update `SKILL.md`, `agents/` and `references/` from `pdf-pii-redactor/`. Copy the repository’s top-level `anon_pdf.py` and `requirements.txt` into the installed skill’s `scripts/` directory. If the workflow uses a separate workspace copy of `anon_pdf.py`, review and update it too.
-> 4. Check the packaged Python requirements and confirm `pdftotext` is available. Check for `qpdf` for structural verification.
-> 5. Use synthetic PDFs only. Follow [Test Fixtures](#test-fixtures) to run `python -m unittest -v` in the checkout. Generate the fixtures with `python gen_fixtures.py`, then run the installed script against `fixtures/incremental.pdf` with the literal `NewSecret` and an explicit temporary `--output` path. Verify with `pdftotext` that the result reads `Member: xxxxxxxxx`. Remove the temporary output.
-> 6. Report the source commit, updated paths, preserved customizations, and any failed or skipped checks.
+```text
+Update the existing pdf-pii-redactor skill from https://github.com/pd95/AnonPDF
+
+1. Look for pdf-pii-redactor in the workspace's .agents/skills/ and in
+   ${CODEX_HOME:-$HOME/.codex}/skills/. If you find no installation,
+   report that and stop without installing anything.
+
+2. Fetch the latest main into a clean checkout and record its commit ID.
+   Compare each installed copy with upstream before changing files.
+   Preserve local customizations and report unresolved conflicts.
+
+3. Update SKILL.md, agents/ and references/ from pdf-pii-redactor/.
+   Copy the repository's top-level anon_pdf.py and requirements.txt into
+   the installed skill's scripts/ directory. If the workflow uses a separate
+   workspace copy of anon_pdf.py, review and update it too.
+
+4. Check the packaged Python requirements and confirm pdftotext is available.
+   Check for qpdf for structural verification.
+
+5. Use synthetic PDFs only. Follow the Test Fixtures section of README.md.
+   Run these commands from the checkout:
+   python -m unittest -v
+   python gen_fixtures.py
+
+   Run the installed script on fixtures/incremental.pdf with the literal
+   NewSecret and an explicit temporary --output path. Use pdftotext to
+   verify that the result reads "Member: xxxxxxxxx". Remove the temporary
+   output.
+
+6. Report the source commit, updated paths, preserved customizations,
+   and any failed or skipped checks.
+```
 
 ### Fresh installation
 
