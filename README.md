@@ -16,15 +16,33 @@ For the redaction workflow described below, you also need `pdftotext` (Poppler u
 This repository includes a portable Codex skill in `pdf-pii-redactor/`.
 The skill contains the workflow instructions for extracting PDF text, identifying PII, running `anon_pdf.py`, verifying the anonymized output, and writing Markdown/JSON reports.
 
-Install it into Codex's skill directory and package the current redaction script with:
+### Update an existing skill
+
+Copy the following instructions into the agent workspace that uses the skill.
+
+> Update the existing `pdf-pii-redactor` skill from [pd95/AnonPDF](https://github.com/pd95/AnonPDF).
+>
+> 1. Look for existing installations in the workspace’s `.agents/skills/` and in `${CODEX_HOME:-$HOME/.codex}/skills/`. If none exists, report that and stop without installing anything.
+> 2. Fetch the latest `main` into a clean checkout and record its commit ID. Compare each installed copy with upstream before changing files. Preserve local customizations and report any conflicts you cannot resolve safely.
+> 3. Update `SKILL.md`, `agents/` and `references/` from `pdf-pii-redactor/`. Copy the repository’s top-level `anon_pdf.py` and `requirements.txt` into the installed skill’s `scripts/` directory. If the workflow uses a separate workspace copy of `anon_pdf.py`, review and update it too.
+> 4. Check the packaged Python requirements and confirm `pdftotext` is available. Check for `qpdf` for structural verification.
+> 5. Use synthetic PDFs only. Follow [Test Fixtures](#test-fixtures) to run `python -m unittest -v` in the checkout. Generate the fixtures with `python gen_fixtures.py`, then run the installed script against `fixtures/incremental.pdf` with the literal `NewSecret` and an explicit temporary `--output` path. Verify with `pdftotext` that the result reads `Member: xxxxxxxxx`. Remove the temporary output.
+> 6. Report the source commit, updated paths, preserved customizations, and any failed or skipped checks.
+
+### Fresh installation
+
+Run these commands from the repository root for a new installation. The copy step stops if the destination already exists.
 
 ```bash
 skill_dir="${CODEX_HOME:-$HOME/.codex}/skills/pdf-pii-redactor"
-rm -rf "$skill_dir"
-mkdir -p "$skill_dir/scripts"
-cp -R pdf-pii-redactor/SKILL.md pdf-pii-redactor/agents pdf-pii-redactor/references "$skill_dir/"
-cp anon_pdf.py "$skill_dir/scripts/anon_pdf.py"
-cp requirements.txt "$skill_dir/scripts/requirements.txt"
+(
+  set -e
+  mkdir -p "$(dirname "$skill_dir")"
+  mkdir "$skill_dir"
+  mkdir "$skill_dir/scripts"
+  cp -R pdf-pii-redactor/SKILL.md pdf-pii-redactor/agents pdf-pii-redactor/references "$skill_dir/"
+  cp anon_pdf.py requirements.txt "$skill_dir/scripts/"
+)
 ```
 
 Install the packaged Python dependency if the target environment does not already have it:
