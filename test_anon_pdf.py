@@ -4,28 +4,154 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gen_fixtures import generate_two_byte_pdf
+import anon_pdf
+import gen_fixtures
 
 
-class TwoByteFontTest(unittest.TestCase):
-    def test_form_header(self):
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "header.pdf"
-            output = Path(directory) / "output.pdf"
-            generate_two_byte_pdf(source)
-            cli = [sys.executable, Path(__file__).with_name("anon_pdf.py"), source]
+class MatchingTests(unittest.TestCase):
+    def replace(self, text, words=(), regexes=(), flags="iu"):
+        return anon_pdf._replace_all_with_mapping(
+            text, words, regexes, anon_pdf._regex_flags_from_string(flags),
+            "fixed", "x", "NFD", True,
+        )
 
-            def extract(path):
-                return subprocess.check_output(["pdftotext", path, "-"], text=True).strip()
+    def test_normalized_matches_preserve_original_lengths(self):
+        result = self.replace("Café / Cafe\u0301!", ["Cafe\u0301"])
+        self.assertEqual(result, ("xxxx / xxxxx!", [2], []))
 
-            self.assertEqual(extract(source), "Envelope ID: AB12-CD34")
-            for args, expected in [
-                (["AB12-CD34"], "Envelope ID: xxxxxxxxx"),
-                (["--regex", "Envelope ID: [0-9A-Fa-f-]+"], "x" * 22),
-            ]:
-                with self.subTest(args=args):
-                    report = subprocess.check_output([*cli, *args, "--dry-run"], text=True)
-                    self.assertIn("Dry-run: 1 ", report)
-                    subprocess.run([*cli, *args, "--output", output], check=True)
-                    self.assertEqual(extract(output), expected)
-                    output.unlink()
+    def test_literals_consume_matches_before_regexes(self):
+        result = self.replace("AB-12 AB-34 AB-12", ["AB-12"], [r"AB-\d+", "AB"])
+        self.assertEqual(result, ("xxxxx xxxxx xxxxx", [2], [1, 0]))
+
+    def test_literal_metacharacters(self):
+        self.assertEqual(self.replace("a.b a+b acb", ["a.b", "a+b"]), ("xxx xxx acb", [1, 1], []))
+
+    def test_case_sensitive_regex_flag(self):
+        self.assertEqual(self.replace("ID id", regexes=["ID"]), ("xx xx", [], [2]))
+        self.assertEqual(self.replace("ID id", regexes=["ID"], flags="u"), ("xx id", [], [1]))
+
+    def test_flexible_whitespace(self):
+        result = self.replace("A\t B / C\nD", ["A B"], ["C D"])
+        self.assertEqual(result, ("xxxx / xxx", [1], [1]))
+
+    def test_regex_whitespace_preserves_classes_and_escapes(self):
+        self.assertEqual(anon_pdf._normalize_regex_whitespace(r"A  [ B]\ C"), r"A\s+[ B]\ C")
+
+    def test_two_byte_codes_require_complete_lookup(self):
+        mapping = {-1: 2, "\u0102": "A", "\u0103": "B"}
+        decoded = anon_pdf._decode_text_bytes(b"\x01\x02\x01\x03", "utf-16-be", mapping)
+        self.assertEqual(decoded, "AB")
+
+    def test_unmapped_font_uses_encoding(self):
+        self.assertEqual(anon_pdf._decode_text_bytes(b"\x80", {128: "€"}, {}), "€")
+        self.assertEqual(anon_pdf._decode_text_bytes(b"\x00A", "utf-16-be", {}), "A")
+
+
+class PdfCliTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.source = Path(directory.name) / "input.pdf"
+        self.output = self.source.with_name("output.pdf")
+        self.cli = [sys.executable, Path(anon_pdf.__file__), self.source]
+
+    @staticmethod
+    def extract(path):
+        return subprocess.check_output(["pdftotext", path, "-"], encoding="utf-8")
+
+    def check_redaction(self, generate, replacements, words=None, regexes=None):
+        generate(self.source)
+        original = self.source.read_bytes()
+        expected = self.extract(self.source)
+        for target, replacement in replacements.items():
+            self.assertIn(target, expected)
+            expected = expected.replace(target, replacement)
+
+        words = words or {}
+        regexes = regexes or {}
+        cmd = [*self.cli, *words, "--output", self.output]
+        if regexes:
+            cmd.extend(["--regex", *regexes])
+        report = subprocess.check_output([*cmd, "--dry-run"], encoding="utf-8")
+        total = sum(words.values()) + sum(regexes.values())
+        self.assertIn(f"Dry-run: {total} ", report)
+        for kind, counts in [("word", words), ("regex", regexes)]:
+            for pattern, count in counts.items():
+                self.assertIn(f'  {kind} "{pattern}": {count}', report.splitlines())
+        self.assertFalse(self.output.exists())
+        self.assertEqual(self.source.read_bytes(), original)
+
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.source.read_bytes(), original)
+        # Glyph widths can affect Poppler's inferred whitespace. Compare every
+        # page separately so missing or reordered pages still fail the test.
+        def pages(text):
+            return [page.split() for page in text.split("\f")]
+
+        self.assertEqual(pages(self.extract(self.output)), pages(expected))
+
+    def test_sample_unicode_on_both_pages(self):
+        self.check_redaction(
+            gen_fixtures.generate_pdf, {"Zürich": "xxxxxx", "naïve": "xxxxx"},
+            words={"Zürich": 4}, regexes={"naïve": 2},
+        )
+
+    def test_address_split_across_text_operators(self):
+        # The address_split and sample fixtures use the same generator.
+        self.check_redaction(
+            gen_fixtures.generate_pdf, {"John Doe": "xxxx xxx"},
+            regexes={r"John\s*Doe": 2},
+        )
+
+    def test_contract_repeated_terms_and_employee_number(self):
+        self.check_redaction(
+            gen_fixtures.generate_job_contract_pdf,
+            {"Elena Müller": "x" * 12, "Zürich": "xxxxxx", "EMP-2026-0042": "x" * 13},
+            words={"Elena Müller": 1, "Zürich": 4}, regexes={r"EMP-\d{4}-\d{4}": 1},
+        )
+
+    def test_invoice_multiple_patterns(self):
+        self.check_redaction(
+            gen_fixtures.generate_invoice_pdf,
+            {"ES91 2100 0418 4502 0005 1332": "x" * 29, "RF18 5390 0754 7034": "x" * 19},
+            regexes={r"ES\d{2}( \d{4}){5}": 1, r"RF\d{2}( \d{4}){3}": 1},
+        )
+
+    def test_referral_patient_and_insurance_number(self):
+        self.check_redaction(
+            gen_fixtures.generate_medical_referral_pdf,
+            {"Amélie Dubois": "x" * 13, "8075601234567890": "x" * 16},
+            words={"Amélie Dubois": 1}, regexes={r"\d{16}": 1},
+        )
+
+    def test_form_header_literal(self):
+        self.check_redaction(
+            gen_fixtures.generate_two_byte_pdf, {"AB12-CD34": "x" * 9},
+            words={"AB12-CD34": 1},
+        )
+
+    def test_form_header_regex(self):
+        self.check_redaction(
+            gen_fixtures.generate_two_byte_pdf, {"Envelope ID: AB12-CD34": "x" * 22},
+            regexes={"Envelope ID: [0-9A-Fa-f-]+": 1},
+        )
+
+    def test_no_matches_preserve_text(self):
+        self.check_redaction(
+            gen_fixtures.generate_two_byte_pdf, {}, words={"missing": 0}, regexes={r"\d{8}": 0},
+        )
+
+    def test_invalid_regex_leaves_input_intact(self):
+        gen_fixtures.generate_two_byte_pdf(self.source)
+        original = self.source.read_bytes()
+        result = subprocess.run([*self.cli, "--regex", "["], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Invalid regex", result.stderr)
+        self.assertEqual(self.source.read_bytes(), original)
+
+    def test_default_output_rewrites_input(self):
+        gen_fixtures.generate_two_byte_pdf(self.source)
+        result = subprocess.run([*self.cli, "AB12-CD34"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.extract(self.source).strip(), "Envelope ID: xxxxxxxxx")

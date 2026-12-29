@@ -110,7 +110,9 @@ python anon_pdf.py fixtures/sample.pdf --regex "\+41 \d{2} \d{3} \d{2} \d{2}" "8
 
 ## Test Fixtures
 
-Run `python -m unittest` with ReportLab and Poppler (`pdftotext`) installed to check both literal and regex replacements in a two-byte font.
+Run `python -m unittest` to check text matching and PDF rewriting. The suite generates temporary PDFs and compares the extracted text on every page. It requires ReportLab, Poppler (`pdftotext`), and DejaVu Sans at `/usr/share/fonts/dejavu/DejaVuSans.ttf`.
+
+In `address_split.pdf`, the words in `John Doe` are positioned separately without an encoded space. The literal phrase currently misses this name. The regression test uses `John\s*Doe` to match across the two operations.
 
 Generate PDF fixtures for local testing:
 

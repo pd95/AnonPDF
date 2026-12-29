@@ -46,7 +46,15 @@ python anon_pdf.py fixtures/sample.pdf "Zürich" --regex "\+41 \d{2} \d{3} \d{2}
 - Provide JSON output for `--dry-run`.
 
 ## Testing
-Quick end-to-end verification:
+Run the full suite from the repository root before each commit. For uncommitted code changes, run it after the final edits before handing off.
+
+```bash
+python -m unittest -v
+```
+
+The suite generates temporary PDFs and checks extracted text with Poppler. It needs the dependencies listed under Environment notes. Confirm that tests were discovered and passed. Report failures, skipped tests, or missing dependencies explicitly.
+
+Optional manual verification:
 ```
 python gen_fixtures.py
 python anon_pdf.py fixtures/sample.pdf "Zürich" --dry-run
@@ -60,7 +68,7 @@ Expected: `Zürich` should appear as `xxxxxx` in the extracted text on both page
 
 ## Git commits
 - Before committing, inspect `git status --short --branch` and review the staged or unstaged diff so only intended changes are included.
-- Run relevant verification first; for small Python changes, at minimum run `python -m py_compile anon_pdf.py` and `git diff --check`.
+- Run the full test suite above and `git diff --check`. For Python changes, also run `python -m py_compile anon_pdf.py`.
 - Keep generated files, temporary PDFs, and `__pycache__/` out of commits.
 - Write commit messages in the existing project style: a concise imperative subject, followed by a short body when useful.
 - Use the body to explain the problem and why the fix works, especially for PDF encoding, matching, or redaction behavior changes.
