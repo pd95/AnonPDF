@@ -358,8 +358,7 @@ def _text_string_original_bytes(item: TextStringObject) -> bytes:
 def _build_font_maps(font_resource) -> tuple[object, dict, dict[str, bytes]]:
     font_resource = font_resource.get_object() if isinstance(font_resource, IndirectObject) else font_resource
     font_encoding, font_map = get_encoding(font_resource)
-    # Remove sentinel if present
-    font_map = {k: v for k, v in font_map.items() if k != -1}
+    # Keep pypdf's -1 entry so _decode_text_bytes reads the full character code.
     font_glyph_byte_map: dict[str, bytes] = {}
     if isinstance(font_encoding, str):
         for key, value in font_map.items():

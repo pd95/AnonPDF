@@ -110,6 +110,8 @@ python anon_pdf.py fixtures/sample.pdf --regex "\+41 \d{2} \d{3} \d{2} \d{2}" "8
 
 ## Test Fixtures
 
+Run `python -m unittest` with ReportLab and Poppler (`pdftotext`) installed to check both literal and regex replacements in a two-byte font.
+
 Generate PDF fixtures for local testing:
 
 ```bash
@@ -121,6 +123,7 @@ This writes PDFs into `fixtures/`.
 Generated fixture files include:
 
 - `sample.pdf`: General Unicode and table fixture.
+- `two_byte.pdf` contains a synthetic envelope ID in a Form XObject with an Identity-H font.
 - `address_split.pdf`: Address text split across adjacent PDF text operations.
 - `job_contract.pdf`: Fake European employment contract with names, address, contact details, ID numbers, tax data, payroll data, and employer details.
 - `invoice.pdf`: Fake invoice with customer details, VAT numbers, bank/payment details, and payment reference.

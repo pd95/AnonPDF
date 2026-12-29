@@ -1,8 +1,12 @@
 #!/usr/bin/env python
 import base64
+from io import BytesIO
 from pathlib import Path
 
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, NameObject
 from reportlab import rl_config
+from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfbase import pdfmetrics
@@ -283,6 +287,46 @@ def generate_pdf(path: Path) -> None:
         f.write(("\n% UNICODE: " + UNICODE_SENTENCE + "\n").encode("utf-8"))
 
 
+def generate_two_byte_pdf(path: Path) -> None:
+    buffer = BytesIO()
+    pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
+    c = canvas.Canvas(buffer, pagesize=LETTER, pageCompression=0)
+    c.beginForm("Header")
+    c.setFont("STSong-Light", 12)
+    # GB1 maps printable ASCII to consecutive CIDs starting at 1.
+    codes = "".join(f"{ord(ch) - 31:04x}" for ch in "Envelope ID: AB12-CD34")
+    c.addLiteral(f"BT 72 720 Td <{codes}> Tj ET")
+    c.endForm()
+    c.doForm("Header")
+    c.save()
+
+    # Supply an explicit ToUnicode map and avoid external CMap dependencies.
+    buffer.seek(0)
+    writer = PdfWriter(clone_from=buffer)
+    header = writer.pages[0]["/Resources"]["/XObject"]["/FormXob.Header"]
+    fonts = header["/Resources"]["/Font"]
+    font = next(fonts[key] for key in fonts if fonts[key]["/Subtype"] == "/Type0")
+    font[NameObject("/Encoding")] = NameObject("/Identity-H")
+    cmap = DecodedStreamObject()
+    cmap.set_data(b"""/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CMapName /TwoByteASCII def
+/CMapType 2 def
+1 begincodespacerange
+<0000> <ffff>
+endcodespacerange
+1 beginbfrange
+<0001> <005f> <0020>
+endbfrange
+endcmap
+CMapName currentdict /CMap defineresource pop
+end end
+""")
+    font[NameObject("/ToUnicode")] = writer._add_object(cmap)
+    writer.write(str(path))
+
+
 def main() -> None:
     FIXTURES.mkdir(parents=True, exist_ok=True)
     generate_pdf(FIXTURES / "sample.pdf")
@@ -290,6 +334,7 @@ def main() -> None:
     generate_job_contract_pdf(FIXTURES / "job_contract.pdf")
     generate_invoice_pdf(FIXTURES / "invoice.pdf")
     generate_medical_referral_pdf(FIXTURES / "medical_referral.pdf")
+    generate_two_byte_pdf(FIXTURES / "two_byte.pdf")
     print("Fixtures generated in", FIXTURES)
 
 
