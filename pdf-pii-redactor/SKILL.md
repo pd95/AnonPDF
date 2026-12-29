@@ -14,7 +14,7 @@ description: Redact and verify sensitive PDF text with AnonPDF. Use for individu
 
 ## Prepare the batch
 
-Select regular PDFs case-insensitively, excluding symlinks and existing `*_anon.pdf` outputs. Process one file at a time. Use the requested output directory, or a writable sibling location by default. Keep the original intact. For each `<stem>_anon.pdf` and both reports, check for collisions including duplicate basenames, existing files and symlink destinations. Use a fresh private output directory or unique names if needed. Never overwrite originals or prior work.
+Select regular PDFs case-insensitively, excluding symlinks and existing `*_anon.pdf` outputs. Process one file at a time. Use the requested output directory, or a writable sibling location by default. Keep the original intact. Use `<stem>_anon.pdf` for safe filenames. If the stem contains personal data or identifiers, use an opaque name such as `file_01_anon.pdf` unless the user explicitly requires retaining the stem. For each output and both reports, check for collisions including duplicate basenames, existing files and symlink destinations. Use a fresh private output directory or unique names if needed. Never overwrite originals or prior work.
 
 Warn that rewriting can invalidate digital signatures. If a document requires credentials or cannot be processed, record the reason and continue with independent files.
 
@@ -22,7 +22,7 @@ Warn that rewriting can invalidate digital signatures. If a document requires cr
 
 1. Extract each page with `pdftotext -layout INPUT -` and check the exit status. Record page count independently with Python's `len(PdfReader(path).pages)` or `pdfinfo`. Inspect pages with sparse or empty text for scans, outlined text, signature images, QR codes and barcodes. A successful extraction alone cannot establish coverage.
 2. Identify in-scope targets. By default include names, addresses, personal dates, emails, phones, financial, tax, insurance and identity numbers. Check document references, signature envelope IDs, UUIDs, verification codes and identifiers in links. For anonymization include person-linked salary, transaction, appointment and medical details. Preserve unrelated labels and organization data unless requested.
-3. Select distinctive literals and narrow patterns. Consult [pattern examples](references/patterns.md) when constructing regexes. Use one `--regex` flag followed by all patterns. Use the same targets and order for dry run and rewrite. The argument order is shown with placeholders below. Omit unused arguments.
+3. Select distinctive literals and narrow patterns. Consult [pattern examples](references/patterns.md) when constructing regexes. Use absolute paths for CLI input and output. Never pass a document-derived argument starting with `-` directly, since the CLI may parse it as an option. For a literal starting with a hyphen, use an escaped regex beginning with `\-` and check the match count. Use one `--regex` flag followed by all patterns. Use the same targets and order for dry run and rewrite. The argument order is shown with placeholders below. Omit unused arguments.
 
    ```text
    python SCRIPT INPUT LITERAL... --dry-run --regex PATTERN...
