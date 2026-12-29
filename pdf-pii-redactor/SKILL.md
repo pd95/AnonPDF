@@ -36,6 +36,8 @@ Warn that rewriting can invalidate digital signatures. If a document requires cr
 
 - Re-extract output with the same tool and check exit status. Compare page counts, readability and unrelated text on each page. Inspect changed fields for residual fragments and damage to adjacent text. Search for original literals, normalized or split variants and additional sensitive data independently of the replacement patterns.
 - Run `qpdf --check OUTPUT` when available. Investigate warnings. Visually compare affected pages when layout, glyphs, forms or images are uncertain. A clean structure check cannot establish successful redaction.
+- Treat a revision notice separately from unprocessed content. AnonPDF writes fresh current pages. Never substitute an incremental update to the original, which would preserve its sensitive bytes. Extraction only sees the current text. For history-sensitive work, check the output for prior revisions and inspect decoded streams for known historical targets. Record any limits on verification.
+- Review optional layers, accessibility text, bookmarks and actions when flagged. For invisible OCR text, inspect the underlying image separately.
 - Record coverage of images, metadata, annotations, forms, attachments and other streams separately. CLI warnings describe the source. Check the output separately before claiming anything about hidden data. Absence of warnings provides no guarantee.
 
 Assign one status per input, prioritizing known failures over uncertainty.

@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -80,7 +81,7 @@ class PdfCliTests(unittest.TestCase):
         cmd = [*self.cli, *words, "--output", self.output]
         if regexes:
             cmd.extend(["--regex", *regexes])
-        report = subprocess.check_output([*cmd, "--dry-run"], encoding="utf-8")
+        report = subprocess.run([*cmd, "--dry-run"], capture_output=True, check=True, encoding="utf-8").stdout
         total = sum(words.values()) + sum(regexes.values())
         self.assertIn(f"Dry-run: {total} ", report)
         for kind, counts in [("word", words), ("regex", regexes)]:
@@ -279,6 +280,66 @@ class PdfCliTests(unittest.TestCase):
         self.check_redaction(
             gen_fixtures.generate_two_byte_pdf, {}, words={"missing": 0}, regexes={r"\d{8}": 0},
         )
+
+    def test_incremental_history_discarded(self):
+        gen_fixtures.generate_incremental_pdf(self.source)
+        original = self.source.read_bytes()
+        self.assertIn(b"OldSecret", original)
+        self.assertIn("/Prev", PdfReader(self.source).trailer)
+        self.assertEqual(self.extract(self.source).strip(), "Member: NewSecret")
+        for mode in (["--dry-run"], ["--output", self.output], []):
+            with self.subTest(mode=mode):
+                result = subprocess.run([*self.cli, "NewSecret", *mode], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("possible incremental revisions", result.stderr)
+                self.assertNotIn("Secret", result.stderr)
+                if mode:
+                    self.assertEqual(self.source.read_bytes(), original)
+                if "--dry-run" in mode:
+                    self.assertFalse(self.output.exists())
+                    continue
+                path = self.output if mode else self.source
+                self.assertEqual(self.extract(path).strip(), "Member: xxxxxxxxx")
+                reader = PdfReader(path)
+                self.assertNotIn("/Prev", reader.trailer)
+                self.assertFalse(anon_pdf._has_revision_history(reader))
+                for data in (path.read_bytes(), reader.pages[0].get_contents().get_data()):
+                    self.assertNotIn(b"OldSecret", data)
+                    self.assertNotIn(b"NewSecret", data)
+
+    @unittest.skipUnless(shutil.which("qpdf"), "linearization requires qpdf")
+    def test_linearization_is_not_a_previous_revision(self):
+        gen_fixtures.generate_two_byte_pdf(self.source)
+        subprocess.run(["qpdf", "--linearize", self.source, self.output], check=True)
+        self.assertFalse(anon_pdf._has_revision_history(PdfReader(self.output)))
+
+    def test_inline_warnings_do_not_disclose_text(self):
+        canvas = Canvas(str(self.source))
+        canvas.beginForm("Hidden")
+        canvas.addLiteral("/Span << /ActualText (PrivateDescription) >> BDC")
+        canvas.addLiteral("BT /F1 12 Tf 3 Tr (PrivateOCR) Tj ET EMC")
+        canvas.endForm()
+        canvas.doForm("Hidden")
+        canvas.save()
+        result = subprocess.run([*self.cli, "--dry-run"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Invisible text mode", result.stderr)
+        self.assertIn("Inline accessibility text", result.stderr)
+        self.assertNotIn("Private", result.stderr)
+
+    def test_unprocessed_categories_warn_during_dry_run(self):
+        writer = PdfWriter()
+        writer.add_blank_page(width=400, height=400)
+        writer.add_outline_item("PrivateBookmark", 0)
+        writer.add_js("/* PrivateAction */")
+        writer.root_object[NameObject("/OCProperties")] = DictionaryObject()
+        writer.write(str(self.source))
+        result = subprocess.run([*self.cli, "--dry-run"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for category in ("Optional content", "Bookmarks", "JavaScript"):
+            self.assertIn(category, result.stderr)
+        self.assertNotIn("Private", result.stderr)
+        self.assertNotIn("possible incremental revisions", result.stderr)
 
     def test_hidden_content_warnings_exclude_values(self):
         writer = PdfWriter()

@@ -108,6 +108,12 @@ python anon_pdf.py fixtures/sample.pdf --regex "\+41 \d{2} \d{3} \d{2} \d{2}" "8
 - Text that is outlined to vector paths or embedded as images cannot be replaced by this tool.
 - Annotation appearance streams are not yet processed.
 
+### Incremental revisions
+
+An incremental save can leave older versions of text in the PDF even when `pdftotext` shows only the latest version. AnonPDF writes a fresh PDF from the current pages, including when replacing the input in place. Keep this full rewrite behavior. Appending an update would retain the original bytes.
+
+The CLI reports possible revision history separately from hidden-content warnings. It looks for successive PDF endings with plausible cross-reference offsets. This is a heuristic. A linearized PDF can have multiple endings without any edits. Objects still referenced by the current pages may survive rewriting, so inspect the output independently.
+
 ## Test Fixtures
 
 Run `python -m unittest` to check text matching and PDF rewriting. The suite generates temporary PDFs and compares the extracted text on every page. It requires ReportLab, Poppler (`pdftotext`), and DejaVu Sans at `/usr/share/fonts/dejavu/DejaVuSans.ttf`.
@@ -125,6 +131,7 @@ This writes PDFs into `fixtures/`.
 Generated fixture files include:
 
 - `sample.pdf`: General Unicode and table fixture.
+- `incremental.pdf` contains an older recoverable identifier and a replacement in a second revision.
 - `two_byte.pdf` contains a synthetic envelope ID in a Form XObject with an Identity-H font.
 - `address_split.pdf`: Address text split across adjacent PDF text operations.
 - `job_contract.pdf`: Fake European employment contract with names, address, contact details, ID numbers, tax data, payroll data, and employer details.
@@ -215,13 +222,15 @@ These steps generally rely on three capabilities:
 
 ### Metadata and hidden content
 
-When writing a PDF, AnonPDF reports categories and counts for potential issues in the input. It omits metadata values, annotation text and attachment names from these warnings. Checks include:
+During dry runs and writes, AnonPDF reports categories and counts for potential issues in the input. It omits metadata values, annotation text and attachment names from these warnings. Checks include:
 
 - Document metadata (`/Info` or XMP `/Metadata`).
 - AcroForm fields (form values and appearance streams).
 - Annotations (e.g., `/Contents`, `/T`, `/Subj`).
 - Embedded files.
-- Tagged PDF structure trees.
+- Tagged PDF structure trees and accessibility text such as `/ActualText`.
+- Optional layers, bookmarks, document actions and digital signatures.
+- Image streams, inline images and invisible text modes. Check scans visually even when an OCR layer was redacted.
 - Other stream types not processed by the tool.
 
 Inspect the output separately. Rewriting may drop some document metadata while retaining page-level data. Warnings are best-effort and do not certify that hidden content has been removed. Treat dry-run target lists and diagnostic logs as sensitive.

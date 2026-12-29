@@ -3,7 +3,7 @@ import base64
 from io import BytesIO
 from pathlib import Path
 
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, NameObject
 from reportlab import rl_config
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
@@ -327,6 +327,33 @@ end end
     writer.write(str(path))
 
 
+def generate_incremental_pdf(path: Path) -> None:
+    """Append a replacement page stream, leaving the first revision recoverable."""
+    buffer = BytesIO()
+    c = canvas.Canvas(buffer, pagesize=LETTER, pageCompression=0)
+    c.drawString(72, 720, "Member: OldSecret")
+    c.save()
+    original = buffer.getvalue()
+    reader = PdfReader(buffer)
+    stream = reader.pages[0]["/Contents"]
+    number = stream.indirect_reference.idnum
+    updated = stream.get_data().replace(b"OldSecret", b"NewSecret")
+    previous = int(original.rsplit(b"startxref", 1)[1].split()[0])
+    root = reader.trailer["/Root"].indirect_reference.idnum
+    size = reader.trailer["/Size"]
+
+    # Reuse the same object number and link the two classic xref tables.
+    with path.open("wb") as output:
+        output.write(original)
+        output.write(f"{number} 0 obj\n<< /Length {len(updated)} >>\nstream\n".encode())
+        output.write(updated)
+        output.write(b"\nendstream\nendobj\n")
+        offset = output.tell()
+        output.write(f"xref\n{number} 1\n{len(original):010d} 00000 n \n".encode())
+        output.write(f"trailer\n<< /Size {size} /Root {root} 0 R /Prev {previous} >>\n".encode())
+        output.write(f"startxref\n{offset}\n%%EOF\n".encode())
+
+
 def main() -> None:
     FIXTURES.mkdir(parents=True, exist_ok=True)
     generate_pdf(FIXTURES / "sample.pdf")
@@ -335,6 +362,7 @@ def main() -> None:
     generate_invoice_pdf(FIXTURES / "invoice.pdf")
     generate_medical_referral_pdf(FIXTURES / "medical_referral.pdf")
     generate_two_byte_pdf(FIXTURES / "two_byte.pdf")
+    generate_incremental_pdf(FIXTURES / "incremental.pdf")
     print("Fixtures generated in", FIXTURES)
 
 

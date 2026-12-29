@@ -912,6 +912,7 @@ def _process_xobjects(
     regexes: List[str],
     visited: dict,
     dry_run: bool,
+    content_warnings: set[str],
     regex_flags: int = 0,
     replace_mode: str = "fixed",
     replace_char: str = "x",
@@ -960,6 +961,7 @@ def _process_xobjects(
                 replacement_fallbacks,
                 dry_run=dry_run,
             )
+            _inspect_text_operators(content, content_warnings)
             if not dry_run and (any(w_counts) or any(r_counts)):
                 # ContentStream has decoded the original filter chain. pypdf can
                 # re-encode via Flate while preserving the shared Form object.
@@ -978,6 +980,7 @@ def _process_xobjects(
                 regexes,
                 visited,
                 dry_run,
+                content_warnings,
                 regex_flags=regex_flags,
                 replace_mode=replace_mode,
                 replace_char=replace_char,
@@ -1008,9 +1011,9 @@ def anonymize_pdf(
     replacement_fallbacks: List[str] | None = None,
 ) -> tuple[List[int], List[int]]:
     reader = PdfReader(input_path)
-    if not dry_run:
-        _warn_hidden_content(reader)
+    _warn_hidden_content(reader)
     visited = {}
+    content_warnings = set()
     word_counts = [0] * len(words)
     regex_counts = [0] * len(regexes)
 
@@ -1032,6 +1035,7 @@ def anonymize_pdf(
             replacement_fallbacks,
             dry_run=dry_run,
         )
+        _inspect_text_operators(content, content_warnings)
         if not dry_run and (any(w_counts) or any(r_counts)):
             base_page[NameObject("/Contents")] = content
         word_counts = [a + b for a, b in zip(word_counts, w_counts)]
@@ -1043,6 +1047,7 @@ def anonymize_pdf(
             words,
             regexes,
             visited=visited,
+            content_warnings=content_warnings,
             dry_run=dry_run,
             regex_flags=regex_flags,
             replace_mode=replace_mode,
@@ -1056,7 +1061,12 @@ def anonymize_pdf(
         word_counts = [a + b for a, b in zip(word_counts, w_counts)]
         regex_counts = [a + b for a, b in zip(regex_counts, r_counts)]
 
+    for warning in sorted(content_warnings):
+        print(f"Warning: {warning}", file=sys.stderr)
+
     if not dry_run:
+        # Rebuild from current pages. Incremental saves would retain the
+        # original bytes, including superseded revisions and unredacted text.
         writer = PdfWriter()
         for page in reader.pages:
             writer.add_page(page)
@@ -1079,9 +1089,25 @@ def _resolve_pdf_object(obj):
         return obj
 
 
-def _collect_stream_types(reader: PdfReader) -> dict[str, int]:
-    """Count stream categories without printing document-supplied values."""
+def _inspect_text_operators(content: ContentStream, warnings: set[str]) -> None:
+    # The parsed operations are already available for pages and nested forms.
+    for operands, operator in content.operations:
+        if operator == b"INLINE IMAGE":
+            warnings.add("Inline images detected. Review image content separately.")
+        elif operator == b"Tr" and operands and operands[0] in (3, 7):
+            warnings.add("Invisible text mode detected. Verify text and any underlying scans separately.")
+        elif operator in (b"BDC", b"DP") and operands and isinstance(operands[-1], dict):
+            if "/ActualText" in operands[-1] or "/Alt" in operands[-1]:
+                warnings.add("Inline accessibility text detected. Replacement does not cover these values.")
+
+
+def _collect_hidden_categories(reader: PdfReader) -> dict[str, int]:
+    """Count potential hidden content without printing document-supplied values."""
     types: dict[str, int] = {}
+
+    def count(category):
+        types[category] = types.get(category, 0) + 1
+
     seen = set()
     pending = [reader.trailer]
     while pending:
@@ -1090,6 +1116,10 @@ def _collect_stream_types(reader: PdfReader) -> dict[str, int]:
             continue
         seen.add(id(obj))
         if isinstance(obj, dict):
+            if "/ActualText" in obj or "/Alt" in obj:
+                count("Accessibility text entries")
+            if obj.get("/Type") == "/Sig":
+                count("Digital signatures (rewriting invalidates signatures)")
             # pypdf normally removes /Length when reading stream objects.
             if isinstance(obj, StreamObject):
                 kind, subtype = obj.get("/Type"), obj.get("/Subtype")
@@ -1104,16 +1134,46 @@ def _collect_stream_types(reader: PdfReader) -> dict[str, int]:
                 else:
                     category = "Other typed streams"
                 if category:
-                    types[category] = types.get(category, 0) + 1
+                    count(category)
             pending.extend(obj.values())
         else:
             pending.extend(obj)
     return types
 
 
+def _has_revision_history(reader: PdfReader) -> bool:
+    """Look for successive completed revisions, including xref stream updates."""
+    # pypdf can omit /Prev from its merged trailer for xref streams. A
+    # linearized PDF may have two EOFs and a /Prev but a zero first startxref.
+    stream = reader.stream
+    position = stream.tell()
+    try:
+        stream.seek(0)
+        data = stream.read()
+    finally:
+        stream.seek(position)
+    previous = None
+    for marker in re.finditer(rb"startxref\s+([0-9]{1,20})\s+%%EOF", data):
+        offset = int(marker[1])
+        if not 0 < offset < marker.start() or not data[marker.start() - 1:marker.start()].isspace():
+            continue
+        if not (data.startswith(b"xref", offset) or data[offset:offset + 1].isdigit()):
+            continue
+        if previous is not None and previous <= offset:
+            return True
+        previous = marker.end()
+    return False
+
+
 def _warn_hidden_content(reader: PdfReader) -> None:
     warnings: List[str] = []
     trailer = reader.trailer
+    if _has_revision_history(reader):
+        print(
+            "Note: possible incremental revisions in input. AnonPDF rebuilds current pages "
+            "without copying revision history.",
+            file=sys.stderr,
+        )
     if trailer.get("/Info") is not None:
         warnings.append("Document Info present.")
     root = _resolve_pdf_object(trailer.get("/Root")) or {}
@@ -1127,6 +1187,12 @@ def _warn_hidden_content(reader: PdfReader) -> None:
     names = _resolve_pdf_object(root.get("/Names"))
     if isinstance(names, dict) and "/EmbeddedFiles" in names:
         warnings.append("Embedded files present.")
+    if "/OCProperties" in root:
+        warnings.append("Optional content layers present. Check hidden layers and their names.")
+    if "/Outlines" in root:
+        warnings.append("Bookmarks present. Check titles and actions.")
+    if "/OpenAction" in root or "/AA" in root or (isinstance(names, dict) and "/JavaScript" in names):
+        warnings.append("Document actions or JavaScript present.")
     if "/StructTreeRoot" in root:
         warnings.append("Tagged PDF structure present (structure tree).")
 
@@ -1139,7 +1205,7 @@ def _warn_hidden_content(reader: PdfReader) -> None:
         warnings.append(
             f"Annotations present ({annotation_count}). Text may be in /AP or link actions."
         )
-    for category, count in sorted(_collect_stream_types(reader).items()):
+    for category, count in sorted(_collect_hidden_categories(reader).items()):
         warnings.append(f"{category} ({count}).")
 
     if warnings:
