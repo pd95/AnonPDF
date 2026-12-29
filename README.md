@@ -215,7 +215,7 @@ These steps generally rely on three capabilities:
 
 ### Metadata and hidden content
 
-PDFs can contain sensitive text outside page content streams. `anon_pdf.py` now prints warnings if it detects:
+When writing a PDF, AnonPDF reports categories and counts for potential issues in the input. It omits metadata values, annotation text and attachment names from these warnings. Checks include:
 
 - Document metadata (`/Info` or XMP `/Metadata`).
 - AcroForm fields (form values and appearance streams).
@@ -224,7 +224,7 @@ PDFs can contain sensitive text outside page content streams. `anon_pdf.py` now 
 - Tagged PDF structure trees.
 - Other stream types not processed by the tool.
 
-If the warning appears, you may need additional cleanup with dedicated tools or manual review.
+Inspect the output separately. Rewriting may drop some document metadata while retaining page-level data. Warnings are best-effort and do not certify that hidden content has been removed. Treat dry-run target lists and diagnostic logs as sensitive.
 
 ## License
 

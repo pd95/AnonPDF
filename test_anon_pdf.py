@@ -5,7 +5,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
+from pypdf.annotations import Text
+from pypdf.generic import DecodedStreamObject, NameObject
 from reportlab.pdfgen.canvas import Canvas
 
 import anon_pdf
@@ -214,6 +216,34 @@ class PdfCliTests(unittest.TestCase):
         self.check_redaction(
             gen_fixtures.generate_two_byte_pdf, {}, words={"missing": 0}, regexes={r"\d{8}": 0},
         )
+
+    def test_hidden_content_warnings_exclude_values(self):
+        writer = PdfWriter()
+        writer.add_blank_page(width=400, height=400)
+        writer.add_metadata({"/Author": "PrivateAuthor"})
+        writer.add_attachment("PrivateAttachment.pdf", b"test")
+        writer.add_annotation(0, Text(rect=(10, 10, 20, 20), text="PrivateComment"))
+        xmp = DecodedStreamObject()
+        xmp[NameObject("/Type")] = NameObject("/Metadata")
+        xmp[NameObject("/Subtype")] = NameObject("/XML")
+        xmp.set_data(b'<x:xmpmeta xmlns:x="adobe:ns:meta/"/>')
+        writer.root_object[NameObject("/Metadata")] = writer._add_object(xmp)
+        writer.write(str(self.source))
+        result = subprocess.run([*self.cli, "--output", self.output], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for category in ("Document Info", "XMP", "Embedded files", "Annotations"):
+            self.assertIn(category, result.stderr)
+        self.assertNotIn("Private", result.stderr)
+
+    def test_image_stream_warning(self):
+        image = self.source.with_suffix(".png")
+        gen_fixtures.write_dummy_png(image)
+        canvas = Canvas(str(self.source))
+        canvas.drawImage(str(image), 50, 100)
+        canvas.save()
+        result = subprocess.run([*self.cli, "--output", self.output], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Image", result.stderr)
 
     def test_invalid_regex_leaves_input_intact(self):
         gen_fixtures.generate_two_byte_pdf(self.source)
